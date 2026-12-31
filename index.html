@@ -12,7 +12,7 @@
         <button class="mode-button active" data-mode="projectile">Projectile</button>
         <button class="mode-button" data-mode="vertical">Vertical</button>
         <button class="mode-button" data-mode="horizontal">Horizontal</button>
-        <button class="mode-button" data-mode="solver">Solve vi &amp; 0</button>
+        <button class="mode-button" data-mode="solver">Solve vi &amp; θ</button>
     </div>
 
     <div class="container">
@@ -27,6 +27,7 @@
                     <input type="number" id="target-time" value="4" min="0.1" max="60" step="0.1">
                 </label>
             </div>
+            <div id="forward-inputs">
             <label>
                 Initial Velocity (m/s)
                  <input type="number" id="velocity" value="30" min="1" max="200" step="1">
@@ -35,6 +36,7 @@
                 Launch Angle (°)
                 <input type="number" id="angle" value="45" min="0" max="90" step="1">
             </label>
+            </div>
             <label>
                 Initial Height (m)
                 <input type="number" id="height" value="0" min="0" max="100" step="1">
