@@ -8,9 +8,25 @@
 </head>
 <body>
     <h1>Physics-help-me</h1>
+    <div class="mode-bar">
+        <button class="mode-button active" data-mode="projectile">Projectile</button>
+        <button class="mode-button" data-mode="vertical">Vertical</button>
+        <button class="mode-button" data-mode="horizontal">Horizontal</button>
+        <button class="mode-button" data-mode="solver">Solve vi &amp; 0</button>
+    </div>
 
     <div class="container">
         <div class="controls">
+            <div id="solver-inputs" class="hidden">
+                <label>
+                    Target Range (m)
+                    <input type="number" id="target-range" value="80" min="0" max="500" step="1">
+                </label>
+                <label>
+                    Air Time (s)
+                    <input type="number" id="target-time" value="4" min="0.1" max="60" step="0.1">
+                </label>
+            </div>
             <label>
                 Initial Velocity (m/s)
                  <input type="number" id="velocity" value="30" min="1" max="200" step="1">
@@ -37,6 +53,8 @@
                 <p>Max Height: <span id="max-height">0.00</span> m</p>
                 <p>Range: <span id="range">0.00</span> m</p>
                 <p>Air time: <span id="air-time">0.00</span> s</p>
+                <p>vi: <span id="vi-out">0.00</span></p>
+                <p>Angle: <span id="angle-out">0.00</span></p>
                 <p>Vx: <span id="vx">0.00</span></p>
                 <p>Vy: <span id="vy">0.00</span></p>
             </div> 
@@ -44,6 +62,7 @@
 
         <canvas id="sim-canvas" width="760" height="440"></canvas>
     </div>
+    <p class="hint">Hover over the trajectory line to inspect exact range, height, and time.</p>
 
 
 
