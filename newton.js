@@ -30,6 +30,10 @@ let hoverPoint = null;
 let airTimeNow = 0;
 let puffAlpha = 0;
 let recoil = 0;
+let cannonScaleX = 1;
+let cannonScaleY = 1;
+let sparks = [];
+let smoke = [];
 
 function calculateTrajectory(v0, angleDeg, h0, g) {
 
@@ -147,6 +151,7 @@ function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
     ctx.save();
     ctx.translate(baseX, topY - 8);
     ctx.rotate((-angleDeg * Math.PI) / 180);
+    ctx.scale(cannonScaleX, cannonScaleY);
     ctx.fillStyle = "#94a3b8";
     ctx.fillRect(-8 - recoil, -7, 34, 14);
     if (puffAlpha > 0) {
@@ -164,6 +169,67 @@ function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
     ctx.arc(baseX, topY - 6, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+}
+
+function spawnShootEffects(baseX, topY, angleDeg) {
+    const rad = (-angleDeg * Math.PI) / 180;
+    const muzzleX = baseX + Math.cos(rad) * 30;
+    const muzzleY = topY - 8 + Math.sin(rad) * 30;
+
+    for (let i = 0; i < 16; i++) {
+        const spread = rad + (Math.random() - 0.5) * 0.7;
+        const speed = 2 + Math.random() * 4.5;
+        sparks.push({
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(spread) * speed, 
+            vy: Math.sin(spread) * speed,
+            life: 1,
+            color: Math.random() > 0.4 ? "#facc15" : "#fb923c"
+        }); 
+    }
+    for (let i = 0; i < 10; i++) {
+        const spread = rad + (Math.random() - 0.5) * 0.9;
+        const speed = 0.6 + Math.random() * 1.6;
+        smoke.push({
+            x: muzzleX,
+            y: muzzleY,
+            vx: Math.cos(spread) * speed,
+            vy: Math.sin(spread) * speed - 0.5,
+            radius: 5 + Math.random() * 5,
+            alpha: 0.75
+        });
+    }
+}
+
+function drawEffects() {
+    for (let i = smoke.length - 1; i >= 0; i--) {
+        const s = smoke[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.radius += 0.35;
+        s.alpha -= 0.018;
+        if (s.alpha <= 0) { smoke.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(203, 213, 225, ${s.alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vy += 0.12;
+        sp.life -= 0.04;
+        if (sp.life <= 0) { sparks.splice(i, 1); continue; }
+        ctx.fillStyle = sp.color;
+        ctx.globalAlpha = sp.life;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
 }
 
 function drawHoverTooltip() {
@@ -220,9 +286,34 @@ function launch() {
     updateStats(data);
     const { scaleX, scaleY, maxX, maxY } = getScale(data.range, data.maxHeight);
     const startTime = performance.now();
+    let fired = false;
+    const chargeDration = 0.16;
 
     function frame(now) {
-        const t = Math.min((now -startTime) / 1000, data.airTime);
+        const elapsed = (now - startTime) / 1000;
+
+        if (elapsed < chargedDuration) {
+            const p = elapsed / chargeDration;
+            cannonScaleX = 1 - 0.25 * p;
+            cannonScaleY = 1 + 0.125 * p;
+            drawGrid(scaleX, scaleY, maxX, maxY);
+            drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
+            animId = requestAnimationFrame(frame);
+            return;
+        }
+
+        if (!fired) {
+            fired = true;
+            cannonScaleX = 1.28;
+            cannonScaleY = 0.85;
+            const baseX = currentMode === "vertical" ? canvas.width / 2 : toCanvasX(0, scaleX);
+            spawnShootEffects(baseX, toCanvasY(displayHeight, scaleY), displayAngle);
+        }
+
+        cannonScaleX += (1 - cannonScaleX) * 0.18;
+        cannonScaleY += (1 - cannonScaleY) * 0.18;
+        const t = Math.min(elapsed - chargeDration, data.airTime);
+
         drawGrid(scaleX, scaleY, maxX, maxY);
 
         ctx.strokeStyle = "#38bdf8";
@@ -247,6 +338,7 @@ function launch() {
         puffAlpha = Math.max(0, puffAlpha - 0.05);
         recoil = Math.max(0, recoil - 0.6);
         drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
+        drawEffects();
         drawHoverTooltip();
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
@@ -284,6 +376,13 @@ function clearCanvas() {
 
 launchButton.addEventListener("click", launch);
 clearButton.addEventListener("click", clearCanvas);
+angleInput.addEventListener("input", () => {
+    if (animId) return;
+    displayAngle = Math.min(90, Math.max(0, Number(angleInput.value) || 0));
+    displayHeight = Math.max(0, Number(heightInput.value) || 0);
+    drawGrid(1, 1, 100, 50);
+    drawCannonAndPillar(displayHeight, displayAngle, 1, 1);
+});
 
 canvas.addEventListener("mousemove", (e) => {
     if (trajectoryPoints.length === 0) return;
