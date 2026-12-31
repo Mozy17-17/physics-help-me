@@ -287,13 +287,13 @@ function launch() {
     const { scaleX, scaleY, maxX, maxY } = getScale(data.range, data.maxHeight);
     const startTime = performance.now();
     let fired = false;
-    const chargeDration = 0.16;
+    const chargeDuration = 0.16;
 
     function frame(now) {
         const elapsed = (now - startTime) / 1000;
 
-        if (elapsed < chargedDuration) {
-            const p = elapsed / chargeDration;
+        if (elapsed < chargeDuration) {
+            const p = elapsed / chargeDuration;
             cannonScaleX = 1 - 0.25 * p;
             cannonScaleY = 1 + 0.125 * p;
             drawGrid(scaleX, scaleY, maxX, maxY);
@@ -312,7 +312,7 @@ function launch() {
 
         cannonScaleX += (1 - cannonScaleX) * 0.18;
         cannonScaleY += (1 - cannonScaleY) * 0.18;
-        const t = Math.min(elapsed - chargeDration, data.airTime);
+        const t = Math.min(elapsed - chargeDuration, data.airTime);
 
         drawGrid(scaleX, scaleY, maxX, maxY);
 
@@ -345,7 +345,7 @@ function launch() {
         ctx.arc(toCanvasX(px, scaleX), toCanvasY(py, scaleY), 6, 0, Math.PI * 2);
         ctx.fill();
 
-        if (t < data.airTime) {
+        if (t < data.airTime || sparks.length > 0 || smoke.length > 0) {
             animId = requestAnimationFrame(frame);
         } else {
             animId = null;
@@ -376,6 +376,11 @@ function clearCanvas() {
 
 launchButton.addEventListener("click", launch);
 clearButton.addEventListener("click", clearCanvas);
+document.querySelectorAll(".gravity-presets button").forEach(button => {
+    button.addEventListener("click", () => {
+        gravityInput.value = button.dataset.g;
+    });
+});
 angleInput.addEventListener("input", () => {
     if (animId) return;
     displayAngle = Math.min(90, Math.max(0, Number(angleInput.value) || 0));
