@@ -11,10 +11,29 @@ const rangeEl = document.getElementById("range");
 const airTimeEl = document.getElementById("air-time");
 const vxEl = document.getElementById("vx");
 const vyEl = document.getElementById("vy");
+const modeButtons = document.querySelectorAll(".mode-button");
+const forwardInputs = document.getElementById("forward-inputs");
+const solverInputs = document.getElementById("solver-inputs");
+const targetRangeInput = document.getElementById("target-range");
+const targetTimeInput = document.getElementById("target-time");
+const viOutEl = document.getElementById("vi-out");
+const angleOutEl = document.getElementById("angle-out");
 const PADDING = 45;
 let animId = null;
+let currentMode = "projectile";
+let currentScale = {scaleX: 1, scaleY: 1, maxX: 100, maxY: 50};
+let displayHeight = Number(heightInput.value) || 0;
+let displayAngle = Number(angleInput.value) || 45;
+let lastData = null;
+let trajectoryPoints = [];
+let hoverPoint = null;
+let airTimeNow = 0;
+let puffAlpha = 0;
+let recoil = 0;
 
 function calculateTrajectory(v0, angleDeg, h0, g) {
+
+
     const rad = (angleDeg * Math.PI) / 180;
     const vx = v0 * Math.cos(rad);
     const vy = v0 * Math.sin(rad);
@@ -22,8 +41,37 @@ function calculateTrajectory(v0, angleDeg, h0, g) {
     const maxHeight = h0 + (vy * vy) / (2 * g);
     const range = vx * airTime;
 
-    return { vx, vy, airTime, maxHeight, range, h0, g };
+    return { v0, angleDeg, vx, vy, airTime, maxHeight, range, h0, g };
 }
+
+function solveFromTargets(range, airTime, h0, g) {
+        const vx = range / airTime;
+        const vy = (0.5 * g * airTime * airTime - h0) / airTime;
+        const v0 = Math.sqrt(vx * vx + vy * vy);
+        const angleDeg = (Math.atan2(vy, vx) * 180) / Math.PI;
+        const maxHeight = vy > 0 ? h0 + (vy * vy) / (2 * g) : h0;
+        return {v0, angleDeg, vx, vy, airTime, maxHeight, range, h0, g};
+}
+
+function setMode(mode) {
+    currentMode = mode;
+    modeButtons.forEach(button => button.classList.toggle("active", button.dataset.mode === mode));
+    forwardInputs.classList.toggle("hidden", mode === "solver");
+    solverInputs.classList.toggle("hidden", mode !== "solver");
+
+    if (mode === "vertical") {
+        angleInput.value = 90;
+        angleInput.disabled = true;
+    } else if (mode === "horizontal") {
+        angleInput.value = 0;
+        angleInput.disabled = true;
+    } else {
+        angleInput.disabled = false;
+    }
+    hoverPoint = null;
+}
+
+modeButtons.forEach(button => button.addEventListener("click", () => setMode(button.dataset.mode)));
 
 function getScale(range, maxHeight) {
     const plotW = canvas.width - PADDING * 2;
@@ -39,6 +87,7 @@ function getScale(range, maxHeight) {
 }
 
 function toCanvasX(x, scaleX) {
+    if (currentMode === "vertical") return canvas.width / 2;
     return PADDING + x * scaleX;
 }
 
@@ -47,6 +96,7 @@ function toCanvasY(y, scaleY) {
 }
 
 function drawGrid(scaleX, scaleY, maxX, maxY) {
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#1e293b";
     ctx.lineWidth = 1;
@@ -55,7 +105,7 @@ function drawGrid(scaleX, scaleY, maxX, maxY) {
 
     const xStep = Math.pow(10, Math.floor(Math.log10(maxX))) / 2;
     for (let x = 0; x <= maxX; x += xStep) {
-        const cx = toCanvasX(x, scaleX);
+        const cx = PADDING + x * scaleX;
         ctx.beginPath();
         ctx.moveTo(cx, PADDING);
         ctx.lineTo(cx, canvas.height - PADDING);
@@ -82,12 +132,67 @@ function drawGrid(scaleX, scaleY, maxX, maxY) {
     ctx.stroke();
 }
 
+function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
+    const groundY = canvas.height - PADDING;
+    const baseX = currentMode === "vertical" ? canvas.width / 2 : toCanvasX(0, scaleX);
+    const topY = toCanvasY(heightMeters, scaleY);
+
+    if (heightMeters > 0.2) {
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(baseX - 14, topY, 28, groundY - topY);
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(baseX - 18, topY - 4, 36, 6);
+    }
+
+    ctx.save();
+    ctx.translate(baseX, topY - 8);
+    ctx.rotate((-angleDeg * Math.PI) / 180);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(-8 - recoil, -7, 34, 14);
+    if (puffAlpha > 0) {
+        ctx.fillStyle = `rgba(255, 248, 196, ${puffAlpha})`;
+        ctx.beginPath();
+        ctx.arc(36, 0, 12 * (1.2 - puffAlpha * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = "#334155";
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(baseX, topY - 6, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+}
+
+function drawHoverTooltip() {
+        if (!hoverPoint) return;
+        const { cx, cy, x, y, t } = hoverPoint;
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        const text1 = `t: ${t.toFixed(2)} s`;
+        const text2 = `x: ${x.toFixed(2)} m | y: ${y.toFixed(2)} m`;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.fillRect(cx + 12, cy - 42, 145, 38);
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(text1, cx + 18, cy - 26);
+        ctx.fillStyle = "#7dd3fc";
+        ctx.fillText(text2, cx + 18, cy - 11);
+}
+
+
 function updateStats(data) {
     maxHeightEl.textContent = data.maxHeight.toFixed(2);
     rangeEl.textContent = data.range.toFixed(2);
     airTimeEl.textContent = data.airTime.toFixed(2);
     vxEl.textContent = data.vx.toFixed(2);
     vyEl.textContent = data.vy.toFixed(2);
+    viOutEl.textContent = data.v0.toFixed(2);
+    angleOutEl.textContent = data.angleDeg.toFixed(2);
 }
 
 function launch() {
@@ -96,7 +201,22 @@ function launch() {
     const angle = Math.min(90, Math.max(0, Number(angleInput.value) || 0));
     const h0 = Math.max(0, Number(heightInput.value) || 0);
     const g = Math.max(0.1, Number(gravityInput.value) || 9.81);
-    const data = calculateTrajectory(v0, angle, h0, g);
+    let data;
+    if (currentMode === "solver") {
+        const r = Math.max(0, Number(targetRangeInput.value) || 0);
+        const t = Math.max(0.1, Number(targetTimeInput.value) || 0.1);
+        data = solveFromTargets(r, t, h0, g);
+        velocityInput.value = data.v0.toFixed(2);
+        angleInput.value = data.angleDeg.toFixed(2);
+    } else {
+        data = calculateTrajectory(v0, angle, h0, g);
+    }
+    lastData = data;
+    displayHeight = data.h0;
+    displayAngle = data.angleDeg;
+    puffAlpha = 0.9;
+    recoil = 8;
+
     updateStats(data);
     const { scaleX, scaleY, maxX, maxY } = getScale(data.range, data.maxHeight);
     const startTime = performance.now();
@@ -109,19 +229,25 @@ function launch() {
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         const steps = 60;
-        for (let i = 0; i<= steps; i++) {
+        trajectoryPoints = [];
+        for (let i = 0; i <= steps; i++) {
             const st = (t * i) / steps;
             const sx = data.vx * st;
             const sy = data.h0 + data.vy * st - 0.5 * data.g * st * st;
             const cx = toCanvasX(sx, scaleX);
             const cy = toCanvasY(sy, scaleY);
+            trajectoryPoints.push({ x: sx, y: sy, t: st, cx, cy });
             if (i === 0) ctx.moveTo(cx, cy);
             else ctx.lineTo(cx, cy);
         }
         ctx.stroke();
 
-        const px = data.vx * t;
+       const px = data.vx * t;
         const py = Math.max(0, data.h0 + data.vy * t - 0.5 * data.g * t * t);
+        puffAlpha = Math.max(0, puffAlpha - 0.05);
+        recoil = Math.max(0, recoil - 0.6);
+        drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
+        drawHoverTooltip();
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
         ctx.arc(toCanvasX(px, scaleX), toCanvasY(py, scaleY), 6, 0, Math.PI * 2);
@@ -140,14 +266,47 @@ function launch() {
 function clearCanvas() {
     if (animId) cancelAnimationFrame(animId);
     animId = null;
+    lastData = null;
+    trajectoryPoints = [];
+    hoverPoint = null;
     drawGrid(1, 1, 100, 50);
     maxHeightEl.textContent = "0.00";
     rangeEl.textContent = "0.00";
     airTimeEl.textContent = "0.00";
     vxEl.textContent = "0.00";
     vyEl.textContent = "0.00";
+    viOutEl.textContent = "0.00";
+    angleOutEl.textContent = "0.00";
+    displayHeight = Number(heightInput.value) || 0;
+    displayAngle = Number(angleInput.value) || 45;
+    drawCannonAndPillar(displayHeight, displayAngle, 1, 1);
 }
+
 launchButton.addEventListener("click", launch);
 clearButton.addEventListener("click", clearCanvas);
+
+canvas.addEventListener("mousemove", (e) => {
+    if (trajectoryPoints.length === 0) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    hoverPoint = trajectoryPoints.find(pt => Math.hypot(pt.cx - mx, pt.cy - my) < 12) || null;
+    if (!animId && lastData) {
+        const { scaleX, scaleY, maxX, maxY } = getScale(lastData.range, lastData.maxHeight);
+        drawGrid(scaleX, scaleY, maxX, maxY);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        trajectoryPoints.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.cx, pt.cy) : ctx.lineTo(pt.cx, pt.cy));
+        ctx.stroke();
+        drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
+        drawHoverTooltip();
+        const lastPt = trajectoryPoints[trajectoryPoints.length - 1];
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(lastPt.cx, lastPt.cy, 6, 0, Math.PI * 2);
+        ctx.fill();
+    }
+});
 
 clearCanvas();
