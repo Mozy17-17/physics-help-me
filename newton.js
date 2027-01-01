@@ -116,6 +116,11 @@ function setMode(mode) {
     if (mode === "target") {
         targetX = Math.round(25 + Math.random() * 65);
         targetHit = false;
+        const previewScale = getScale(Math.max(targetX, 80), 40);
+        drawGrid(previewScale.scaleX, previewScale.scaleY, previewScale.maxX, previewScale.maxY);
+        drawTargetRing(previewScale.scaleX);
+        drawCannonAndPillar(displayHeight, displayAngle, previewScale.scaleX, previewScale.scaleY)
+        
     }
 }
 
@@ -126,11 +131,12 @@ function getScale(range, maxHeight) {
     const plotH = canvas.height - PADDING * 2;
     const maxX = Math.max(range * 1.1, 10);
     const maxY = Math.max(maxHeight * 1.2, 10);
+    const uniformScale = Math.min(plotW / maxX, plotH / maxY);
     return {
-        scaleX: plotW / maxX,
-        scaleY: plotH / maxY,
-        maxX,
-        maxY,
+        scaleX: uniformScale,
+        scaleY: uniformScale,
+        maxX: plotW / uniformScale,
+        maxY: plotH / uniformScale,
     };
 }
 
@@ -193,7 +199,7 @@ function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
     }
 
     ctx.save();
-    ctx.translate(baseX, topY - 8);
+    ctx.translate(baseX, topY);
     ctx.rotate((-angleDeg * Math.PI) / 180);
     ctx.scale(cannonScaleX, cannonScaleY);
     ctx.fillStyle = "#94a3b8";
@@ -210,7 +216,7 @@ function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
     ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(baseX, topY - 6, 9, 0, Math.PI * 2);
+    ctx.arc(baseX, topY, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 }
@@ -218,7 +224,7 @@ function drawCannonAndPillar(heightMeters, angleDeg, scaleX, scaleY) {
 function spawnShootEffects(baseX, topY, angleDeg) {
     const rad = (-angleDeg * Math.PI) / 180;
     const muzzleX = baseX + Math.cos(rad) * 30;
-    const muzzleY = topY - 8 + Math.sin(rad) * 30;
+    const muzzleY = topY + Math.sin(rad) * 30;
 
     for (let i = 0; i < 16; i++) {
         const spread = rad + (Math.random() - 0.5) * 0.7;
@@ -307,7 +313,7 @@ function drawDust() {
 function drawGhostTrails(scaleX, scaleY) {
     ctx.save();
     ctx.setLineDash([5, 5]);
-    ctx.setLineWidth = 1.5;
+    ctx.lineWidth = 1.5;
     ghostTrails.forEach(trail => {
         ctx.strokeStyle = `rgba(148, 163, 184, 0.35)`;
         ctx.beginPath();
@@ -317,7 +323,7 @@ function drawGhostTrails(scaleX, scaleY) {
             if (i === 0) ctx.moveTo(cx, cy);
             else ctx.lineTo(cx, cy);
         });
-        ctx,stroke();
+        ctx.stroke();
     });
     ctx.restore();
 }
@@ -412,7 +418,19 @@ function launch() {
     recoil = 8;
 
     updateStats(data);
-    const { scaleX, scaleY, maxX, maxY } = getScale(data.range, data.maxHeight);
+    let viewMaxX = data.range;
+    let viewMaxY = data.maxHeight;
+    if (keepGhostsInput.checked) {
+        ghostTrails.forEach(trail => {
+            trail.forEach(pt => {
+                if (pt.x > viewMaxX) viewMaxX = pt.x;
+                if (pt.y > viewMaxY) viewMaxY = pt.y;
+            });
+        });
+    }
+    currentScale = getScale(viewMaxX, viewMaxY);
+    const { scaleX, scaleY, maxX, maxY } = currentScale;
+
     const startTime = performance.now();
     let fired = false;
     const chargeDuration = 0.16;
@@ -495,13 +513,11 @@ function launch() {
         ctx.arc(toCanvasX(px, scaleX), toCanvasY(py, scaleY), 6, 0, Math.PI * 2);
         ctx.fill();
 
-        if (t < data.airTime || sparks.length > 0 || smoke.length > 0) {
+        if (t < data.airTime || sparks.length > 0 || smoke.length > 0 || dust.length > 0 || shakeTime > 0) {
             animId = requestAnimationFrame(frame);
         } else {
             animId = null;
         }
-
-        if (t < data.airTime || sparks.length > 0 || smoke.length > 0 || dust.length > 0 || shakeTime > 0) {
     }
 
     animId = requestAnimationFrame(frame);
@@ -551,8 +567,10 @@ canvas.addEventListener("mousemove", (e) => {
     const my = e.clientY - rect.top;
     hoverPoint = trajectoryPoints.find(pt => Math.hypot(pt.cx - mx, pt.cy - my) < 12) || null;
     if (!animId && lastData) {
-        const { scaleX, scaleY, maxX, maxY } = getScale(lastData.range, lastData.maxHeight);
+        const { scaleX, scaleY, maxX, maxY } = currentScale;
         drawGrid(scaleX, scaleY, maxX, maxY);
+        drawGhostTrails(scaleX, scaleY);
+        drawTargetRing(scaleX);
         ctx.strokeStyle = "#38bdf8";
         ctx.lineWidth = 2.5;
         ctx.beginPath();
