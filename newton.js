@@ -20,6 +20,10 @@ const viOutEl = document.getElementById("vi-out");
 const angleOutEl = document.getElementById("angle-out");
 const showVectorsInput = document.getElementById("show-vectors");
 const keepGhostsInput = document.getElementById("keep-ghosts");
+const vyBar = document.getElementById("vy-bar");
+const vxBar = document.getElementById("vx-bar");
+const vyBarVal = document.getElementById("vx-bar-val");
+const vxBarVal = document.getElementById("vx-bar-val");
 const PADDING = 45;
 let animId = null;
 let currentMode = "projectile";
@@ -495,6 +499,14 @@ function launch() {
         drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
         drawEffects();
         drawVelocityArrows(toCanvasX(px, scaleX), toCanvasY(py, scaleY), data.vx, data.vy - data.g * t);
+        const currentVy = data.vy - data.g * t;
+        const maxVy = Math.max(Math.abs(data.vy), Math.abs(data.vy - data.g * data.airTime), 0.01);
+        const maxVx = Math.max(Math.abs(data.vx), 0.01);
+
+        vyBar.style.width = `${(Math.abs(currentVy) / maxVy) * 100}%`;
+        vxBar.style.width = `${(Math.abs(data.vx) / maxVx) * 100}%`;
+        vyBarVal.textContent = `${Math.abs(currentVy) .toFixed(2)} m/s`;
+        vxBarVal.textContent = `${Math.abs(data.vx).toFixed(2)} m/s`
         
         if (t >= data.airTime && !impactDone) {
             impactDone = true;
@@ -540,6 +552,10 @@ function clearCanvas() {
     vyEl.textContent = "0.00";
     viOutEl.textContent = "0.00";
     angleOutEl.textContent = "0.00";
+    vyBar.style.width = "0%";
+    vxBar.style.width = "0%";
+    vyBarVal.textContent = "0.00 m/s";
+    vxBarVal.textContent = "0.00 m/s "
     displayHeight = Number(heightInput.value) || 0;
     displayAngle = Number(angleInput.value) || 45;
     drawCannonAndPillar(displayHeight, displayAngle, 1, 1);
