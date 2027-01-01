@@ -18,6 +18,8 @@ const targetRangeInput = document.getElementById("target-range");
 const targetTimeInput = document.getElementById("target-time");
 const viOutEl = document.getElementById("vi-out");
 const angleOutEl = document.getElementById("angle-out");
+const showVectorsInput = document.getElementById("show-vectors");
+const keepGhostsInput = document.getElementById("keep-ghosts");
 const PADDING = 45;
 let animId = null;
 let currentMode = "projectile";
@@ -34,6 +36,44 @@ let cannonScaleX = 1;
 let cannonScaleY = 1;
 let sparks = [];
 let smoke = [];
+let audioCtx = null;
+let ghostTrails = [];
+let dust = [];
+let shakeTime = 0;
+let impactDone = false;
+let targetX = 60;
+let targetHit = false;
+
+function playBoom(){
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const now = audioCtx.currentTime;
+
+    const osc = audioCtx.createOscillator();
+    const oscGain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.28);
+    oscGain.gain.setValueAtTime(0.45, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(oscGain).connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+
+    const bufferSize = audioCtx.sampleRate * 0.22;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(900, now);
+    const nGain = audioCtx.createGain();
+    nGain.gain.setValueAtTime(0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    noise.connect(filter).connect(nGain).connect(audioCtx.destination);
+    noise.start(now);
+}
 
 function calculateTrajectory(v0, angleDeg, h0, g) {
 
@@ -73,6 +113,10 @@ function setMode(mode) {
         angleInput.disabled = false;
     }
     hoverPoint = null;
+    if (mode === "target") {
+        targetX = Math.round(25 + Math.random() * 65);
+        targetHit = false;
+    }
 }
 
 modeButtons.forEach(button => button.addEventListener("click", () => setMode(button.dataset.mode)));
@@ -232,6 +276,82 @@ function drawEffects() {
     }
 }
 
+function spawnImpactDust(cx, cy) {
+    for (let i = 0; i < 14; i++) {
+        dust.push({
+            x: cx,
+            y: cy,
+            vx: (Math.random() - 0.5) * 4,
+            vy: -Math.random() * 3.5 - 0.5,
+            radius: 3 + Math.random() * 4,
+            alpha: 0.75
+        });
+    }
+}
+
+function drawDust() {
+    for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        d.x += d.vx;
+        d.y += d.vy;
+        d.vy += 0.14;
+        d.alpha -= 0.025;
+        if (d.alpha <= 0) { dust.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(148, 163, 184, ${d.alpha})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+function drawGhostTrails(scaleX, scaleY) {
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.setLineWidth = 1.5;
+    ghostTrails.forEach(trail => {
+        ctx.strokeStyle = `rgba(148, 163, 184, 0.35)`;
+        ctx.beginPath();
+        trail.forEach((pt, i) => {
+            const cx = PADDING + pt.x * scaleX;
+            const cy = toCanvasY(pt.y, scaleY);
+            if (i === 0) ctx.moveTo(cx, cy);
+            else ctx.lineTo(cx, cy);
+        });
+        ctx,stroke();
+    });
+    ctx.restore();
+}
+
+function drawTargetRing(scaleX) {
+    if (currentMode !== "target") return;
+    const tx = toCanvasX(targetX, scaleX);
+    const ty = canvas.height - PADDING;
+    ctx.save();
+    ctx.fillStyle = targetHit ? "#22c55e" : "#ef4444";
+    ctx.fillRect(tx - 6, ty - 5, 12, 6);
+    ctx.font = "11px system-ui";
+    ctx.fillStyle = targetHit ? "#4ade80" : "#fca5a5";
+    ctx.fillText(targetHit ? "HIT!" : `${targetX}m`, tx - 14, ty - 12);
+    ctx.restore();
+}
+
+function drawVelocityArrows(cx, cy, vx, vy) {
+    if (!showVectorsInput.checked) return;
+    const s = 1.6;
+    const drawArrow = (x2, y2, color, label) => {
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.fillText(label, x2 + 4, y2 + 4);
+    };
+    drawArrow(cx + vx * s, cy, "#22c55e", "vx");
+    drawArrow(cx, cy - vy * s, "#f97316", "vy");
+}
+
 function drawHoverTooltip() {
         if (!hoverPoint) return;
         const { cx, cy, x, y, t } = hoverPoint;
@@ -263,6 +383,14 @@ function updateStats(data) {
 
 function launch() {
     if (animId) cancelAnimationFrame(animId);
+    if (keepGhostsInput.checked && trajectoryPoints.length > 0) {
+        ghostTrails.push(trajectoryPoints.map(pt => ({ x: pt.x, y: pt.y })));
+        if (ghostTrails.length > 5) ghostTrails.shift();
+    }
+    impactDone = false;
+    shakeTime = 0;
+    targetHit = false;
+
     const v0 = Math.max(0.1, Number(velocityInput.value) || 0);
     const angle = Math.min(90, Math.max(0, Number(angleInput.value) || 0));
     const h0 = Math.max(0, Number(heightInput.value) || 0);
@@ -308,6 +436,7 @@ function launch() {
             cannonScaleY = 0.85;
             const baseX = currentMode === "vertical" ? canvas.width / 2 : toCanvasX(0, scaleX);
             spawnShootEffects(baseX, toCanvasY(displayHeight, scaleY), displayAngle);
+            playBoom();
         }
 
         cannonScaleX += (1 - cannonScaleX) * 0.18;
@@ -315,6 +444,14 @@ function launch() {
         const t = Math.min(elapsed - chargeDuration, data.airTime);
 
         drawGrid(scaleX, scaleY, maxX, maxY);
+        ctx.save();
+        if (shakeTime > 0) {
+            const mag = shakeTime * 6;
+            ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+            shakeTime = Math.max(0, shakeTime - 0.05);
+        }
+        drawGhostTrails(scaleX, scaleY);
+        drawTargetRing(scaleX);
 
         ctx.strokeStyle = "#38bdf8";
         ctx.lineWidth = 2.5;
@@ -333,12 +470,25 @@ function launch() {
         }
         ctx.stroke();
 
-       const px = data.vx * t;
+        const px = data.vx * t;
         const py = Math.max(0, data.h0 + data.vy * t - 0.5 * data.g * t * t);
         puffAlpha = Math.max(0, puffAlpha - 0.05);
         recoil = Math.max(0, recoil - 0.6);
         drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
         drawEffects();
+        drawVelocityArrows(toCanvasX(px, scaleX), toCanvasY(py, scaleY), data.vx, data.vy - data.g * t);
+        
+        if (t >= data.airTime && !impactDone) {
+            impactDone = true;
+            shakeTime = 0.6;
+            spawnImpactDust(toCanvasX(px, scaleX), toCanvasY(0, scaleY));
+            if (currentMode === "target" && Math.abs(data.range - targetX) <= 3.5) {
+                targetHit = true;
+            }
+        }
+        drawDust();
+        ctx.restore();
+
         drawHoverTooltip();
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
@@ -350,6 +500,8 @@ function launch() {
         } else {
             animId = null;
         }
+
+        if (t < data.airTime || sparks.length > 0 || smoke.length > 0 || dust.length > 0 || shakeTime > 0) {
     }
 
     animId = requestAnimationFrame(frame);
@@ -361,6 +513,9 @@ function clearCanvas() {
     lastData = null;
     trajectoryPoints = [];
     hoverPoint = null;
+    ghostTrails = [];
+    dust = [];
+    shakeTime = 0;
     drawGrid(1, 1, 100, 50);
     maxHeightEl.textContent = "0.00";
     rangeEl.textContent = "0.00";
