@@ -80,6 +80,26 @@
         </div>
 
         <canvas id="sim-canvas" width="760" height="440"></canvas>
+        <div class="velocity-bars">
+            <div class=""bar-group>
+                <div class="bar-label">
+                    <span>|v<sub>y</sub>| Speed</span>
+                    <span id="vy-bar-val">0.00 m/s</span>
+                </div>
+                <div class="bar-track">
+                    <div class="bar-fill vy-fill" id="vy-bar"></div>
+                </div>
+            </div>
+            <div class="bar-group">
+                <div class="bar-label">
+                    <span>|v<sub>x</sub>| Speed</span>
+                    <span id="vx-bar-val">0.00 m/s</span>
+                </div>
+                <div class="bar-track">
+                    <div class="bar-fill vx-fill" id="vx-bar"></div>
+                </div>
+            </div>
+        </div>
     </div>
     <p class="hint">Hover over the trajectory line to inspect exact range, height, and time.</p>
 
