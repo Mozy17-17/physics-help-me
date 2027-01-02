@@ -24,6 +24,17 @@ const vyBar = document.getElementById("vy-bar");
 const vxBar = document.getElementById("vx-bar");
 const vyBarVal = document.getElementById("vx-bar-val");
 const vxBarVal = document.getElementById("vx-bar-val");
+const airDragInput = document.getElementById("air-drag");
+const windSpeedInput = document.getElementById("wind-speed");
+const windValEl = document.getElementById("wind-val");
+const pauseButton = document.getElementById("pause-button");
+const timeScaleSelect = document.getElementById("time-scale");
+const scoreRow = document.getElementById("score-row");
+const scoreOutEl = document.getElementById("score-out");
+const keBar = document.getElementById("ke-bar");
+const peBar = document.getElementById("pe-bar");
+const keBarVal = document.getElementById("ke-bar-val");
+const peBarVal = document.getElementById("pe-bar-val");
 const PADDING = 45;
 let animId = null;
 let currentMode = "projectile";
@@ -47,6 +58,16 @@ let shakeTime = 0;
 let impactDone = false;
 let targetX = 60;
 let targetHit = false;
+let targetY = 0;
+let targetMoving = false;
+let targetBaseX = 60;
+let score = 0;
+let streak = 0;
+let isPaused = false;
+let simTime = 0;
+let lastFrameNow = 0;
+let simSamples = [];
+let apexPoint = null;
 
 function playBoom(){
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -101,6 +122,53 @@ function solveFromTargets(range, airTime, h0, g) {
         return {v0, angleDeg, vx, vy, airTime, maxHeight, range, h0, g};
 }
 
+function simulatePath(v0, angleDeg, h0, g, useDrag, wind) {
+    const rad = (angleDeg * Math.PI) / 180;
+    const vx0 = v0 * Math.cos(rad);
+    const vy0 = v0 * Math.sin(rad);
+    const dt = 0.015;
+    const dragK = useDrag ? 0.045 : 0;
+
+    let x = 0, y = h0, vx = vx0, vy = vy0, t = 0;
+    let maxHeight = h0;
+    let apex = { x: 0, y: h0, t: 0};
+    const samples = [{ x, y, vx, vy, t }];
+
+    while (t < 60) {
+        const relVx = vx - wind;
+        const speed = Math.hypot(relVx, vy);
+        const ax = -dragK * relVx * speed;
+        const ay = -g - dragK * vy * speed;
+
+        vx += ax = dt;
+        vy += ay * dt;
+        x += vx * dt;
+        y += vy * dt;
+        t += dt;
+        
+        if (y > maxHeight) {
+            maxHeight = y;
+            apex = { x, y, t };
+        }
+        if (y <= 0 && t > 0.02) {
+            samples.push({ x, y: 0, vx, vy, t });
+            break;
+        }
+        samples.push({ x, y, vx, vy, t });
+    }
+
+    const last = samples[samples.length - 1];
+    return {
+        v0, angleDeg, vx: vx0, vy: vy0,
+        airTime: last.t,
+        maxHeight,
+        range: last.x,
+        h0, g,
+        samples,
+        apex
+    }
+}
+
 function setMode(mode) {
     currentMode = mode;
     modeButtons.forEach(button => button.classList.toggle("active", button.dataset.mode === mode));
@@ -117,14 +185,13 @@ function setMode(mode) {
         angleInput.disabled = false;
     }
     hoverPoint = null;
+    scoreRow.classList.toggle("hidden", mode != "target");
     if (mode === "target") {
-        targetX = Math.round(25 + Math.random() * 65);
-        targetHit = false;
-        const previewScale = getScale(Math.max(targetX, 80), 40);
+        spawnNewTarget();
+        const previewScale = getScale(Math.max(targetBaseX + 12, 80), Math.max(targetY + 15, 40));
         drawGrid(previewScale.scaleX, previewScale.scaleY, previewScale.maxX, previewScale.maxY);
-        drawTargetRing(previewScale.scaleX);
-        drawCannonAndPillar(displayHeight, displayAngle, previewScale.scaleX, previewScale.scaleY)
-        
+        drawTargetRing(previewScale.scaleX, previewScale.scaleY);
+        drawCannonAndPillar(displayHeight, displayAngle, previewScale.scaleX, previewScale.scaleY);
     } else {
         targetHit = false;
         clearCanvas();
@@ -347,6 +414,70 @@ function drawTargetRing(scaleX) {
     ctx.restore();
 }
 
+function spawnNewTarget() {
+    targetBaseX = Math.round(25 + Math.random() * 65);
+    targetX = targetBaseX;
+    targetY = Math.random() > 0.6 ? Math.round(4 + Math.random() * 14) : 0;
+    targetMoving = Math.random() > 0.65;
+    targetHit = false;
+}
+
+function drawTargetRing(scaleX, scaleY = scaleX) {
+    if (currentMode !== "target") return;
+    const tx = toCanvasX(targetX, scaleX);
+    const ty = toCanvasY(targetY, scaleY);
+    const groundY = canvas.height - PADDING;
+
+    ctx.save();
+    if (targetY > 0) {
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(tx - 4, ty, 8, groundY - ty);
+    }
+    ctx.fillStyle = targetHit ? "#22c55e" : "#ef4444";
+    ctx.fillRect(tx - 16, ty - 5, 32, 6);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(tx = 6, ty - 5, 12, 6);
+    ctx.font = "11px system-ui";
+    ctx.fillStyle = targetHit ? "#4ade80" : "#fca5a5";
+    ctx.fillText(targetHit ? "HIT!" : `${Math.round(targetX)}m${targetY > 0 ? ` (${targetY}m ↑)` : ""}`, tx - 18, ty - 12);
+    ctx.restore();
+}
+
+function drawApexMarker(scaleX, scaleY) {
+     if (!apexPoint || currentMode === "horizontal") return;
+     const cx = toCanvasX(apexPoint.x, scaleX);
+     const cy = toCanvasY(apexPoint.y, scaleY);
+     ctx.save();
+     ctx.fillStyle = "#c084fc";
+     ctx.beginPath();
+     ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+     ctx.fill();
+     ctx.font = "11px system-ui";
+     ctx.fillStyle = "#e9d5ff";
+     ctx.fillText(`peak: ${apexPoint.y.toFixed(2)} m`, cx - 28, cy - 10);
+     ctx.restore();
+}
+
+function updateLiveBars(data, vx, vy, y) {
+    const maxVy = Math.max(Math.abs(data.vy), Math.abs(data.samples[data.samples.length - 1].vy), 0.01);
+    const maxVx = Math.max(Math.abs(data.vx), Math.abs(vx), 0.01);
+
+    vyBar.style.width = `${Math.min(100, (Math.abs(vy) / maxVy) * 100)}%`;
+    vxBar.style.width = `${Math.min(100, (Math.abs(vx) / maxVx) * 100)}%`;
+    vyBarVal.textContent = `${Math.abs(vy).toFixed(2)} m/s`;
+    vxBarVal.textContent = `${Math.abs(vx).toFixed(2)} m/s`;
+
+    const ke = 0.5 * (vx * vx + vy * vy);
+    const pe = data.g * Math.max(0, y);
+    const totalE = Math.max(0, y);
+    
+    keBar.style.width = `${Math.min(100, (ke / totalE) * 100)}%`;
+    peBar.style.width = `${Math.min(100, (pe / totalE) * 100)}%`;
+    keBarVal.textContent = `${Math.round((ke / totalE) * 100)}%`;
+    peBarVal.textContent = `${Math.round((pe / totalE) * 100)}%`;
+}
+
+
 function drawVelocityArrows(cx, cy, vx, vy) {
     if (!showVectorsInput.checked) return;
     const s = 1.6;
@@ -402,6 +533,10 @@ function launch() {
     impactDone = false;
     shakeTime = 0;
     targetHit = false;
+    isPaused = false;
+    pauseButton.textContent = "pause";
+    simTime = 0;
+    lastFrameNow = performance.now();
 
     const v0 = Math.max(0.1, Number(velocityInput.value) || 0);
     const angle = Math.min(90, Math.max(0, Number(angleInput.value) || 0));
@@ -415,9 +550,11 @@ function launch() {
         velocityInput.value = data.v0.toFixed(2);
         angleInput.value = data.angleDeg.toFixed(2);
     } else {
-        data = calculateTrajectory(v0, angle, h0, g);
+        data = simulatePath(v0, angle, h0, g, airDragInput.checked, Number(windSpeedInput.value) || 0);
     }
     lastData = data;
+    simSamples = data.samples;
+    apexPoint = data.apex;
     displayHeight = data.h0;
     displayAngle = data.angleDeg;
     puffAlpha = 0.9;
@@ -442,13 +579,21 @@ function launch() {
     const chargeDuration = 0.16;
 
     function frame(now) {
-        const elapsed = (now - startTime) / 1000;
+        const dtReal = (now - lastFrameNow) / 1000;
+        lastFrameNow = now;
+        const speedMult = Number(timeScaleSelect.value) || 1;
+        if (!isPaused) simTime += dtReal * speedMult;
 
-        if (elapsed < chargeDuration) {
-            const p = elapsed / chargeDuration;
+        if (curentMode === "target" && targetMoving && !targetHit && !isPaused) {
+            targetX = targetBaseX + Math.sin(simTime * 1.4) * 10;
+        }
+
+        if (simTime < chargeDuration) {
+            const p = simTime / chargeDuration;
             cannonScaleX = 1 - 0.25 * p;
             cannonScaleY = 1 + 0.125 * p;
             drawGrid(scaleX, scaleY, maxX, maxY);
+            drawTargetRing(scaleX, scaleY);
             drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
             animId = requestAnimationFrame(frame);
             return;
@@ -465,7 +610,7 @@ function launch() {
 
         cannonScaleX += (1 - cannonScaleX) * 0.18;
         cannonScaleY += (1 - cannonScaleY) * 0.18;
-        const t = Math.min(elapsed - chargeDuration, data.airTime);
+        const t = Math.min(simTime - chargeDuration, data.airTime);
 
         drawGrid(scaleX, scaleY, maxX, maxY);
         ctx.save();
@@ -475,7 +620,7 @@ function launch() {
             shakeTime = Math.max(0, shakeTime - 0.05);
         }
         drawGhostTrails(scaleX, scaleY);
-        drawTargetRing(scaleX);
+        drawTargetRing(scaleX, scaleY);
 
         ctx.strokeStyle = "#38bdf8";
         ctx.lineWidth = 2.5;
@@ -483,14 +628,25 @@ function launch() {
         const steps = 60;
         trajectoryPoints = [];
         for (let i = 0; i <= steps; i++) {
-            const st = (t * i) / steps;
-            const sx = data.vx * st;
-            const sy = data.h0 + data.vy * st - 0.5 * data.g * st * st;
-            const cx = toCanvasX(sx, scaleX);
-            const cy = toCanvasY(sy, scaleY);
-            trajectoryPoints.push({ x: sx, y: sy, t: st, cx, cy });
+           trajectoryPoints = [];
+           let curSample = data.samples[0];
+           ctx.strokeStyle = "#38bdf8";
+           ctx.lineWidth = 2.5;
+           ctx.beginPath();
+           data.samples.forEach((s, i) =>{
+            if (s.t > t) return;
+            curSample = s;
+            const cx = toCanvasX(s.x, scaleX);
+            const cy = toCanvasY(s.y, scaleY);
+            trajectoryPoints.push({ x: s.x, y: s.y, t: s.t, cx, cy });
             if (i === 0) ctx.moveTo(cx, cy);
             else ctx.lineTo(cx, cy);
+           });
+           ctx.stroke();
+
+           const px = curSample.x;
+           const py = Math.max(0, curSample.y);
+           if (t >= apexPoint.t) drawApexMarker(scaleX, scaleY);
         }
         ctx.stroke();
 
@@ -500,7 +656,8 @@ function launch() {
         recoil = Math.max(0, recoil - 0.6);
         drawCannonAndPillar(displayHeight, displayAngle, scaleX, scaleY);
         drawEffects();
-        drawVelocityArrows(toCanvasX(px, scaleX), toCanvasY(py, scaleY), data.vx, data.vy - data.g * t);
+        drawVelocityArrows(toCanvasX(px, scaleX), toCanvasY(py, scaleY), curSample.vx, curSample.vy);
+        updateLiveBars(data, curSample.vx, curSample.vy, py);
         const currentVy = data.vy - data.g * t;
         const maxVy = Math.max(Math.abs(data.vy), Math.abs(data.vy - data.g * data.airTime), 0.01);
         const maxVx = Math.max(Math.abs(data.vx), 0.01);
@@ -514,8 +671,27 @@ function launch() {
             impactDone = true;
             shakeTime = 0.6;
             spawnImpactDust(toCanvasX(px, scaleX), toCanvasY(0, scaleY));
-            if (currentMode === "target" && Math.abs(data.range - targetX) <= 3.5) {
-                targetHit = true;
+            if (currentMode === "target") {
+                const hit = Math.abs(px - targetX) <= 4 && Math.abs(py - targetY) <= 5;
+                if (hit) {
+                    targetHit = true;
+                    streak += 1;
+                    score += 100 * streak;
+                    scoreOutEl.textContent = `${score} / ${streak}`;
+                    setTimeout(() => {
+                        if (currentMode === "target") {
+                            spawnNewTarget();
+                            const ps = getScale(Math.max(targetBaseX + 12, 80), Math.max(targetY + 15, 40));
+                            currentScale = ps;
+                            drawGrid(ps.scaleX, ps.scaleY, ps.maxX, ps.maxY);
+                            drawTargetRing(ps.scaleX, ps.scaleY);
+                            drawCannonAndPillar(displayHeight, displayAngle, ps.scaleX, ps.scaleY);
+                        }
+                    }, 900);
+                } else {
+                    streak = 0;
+                    scoreOutEl.textContent = `${score} / ${streak}`;
+                }
             }
         }
         drawDust();
@@ -557,7 +733,14 @@ function clearCanvas() {
     vyBar.style.width = "0%";
     vxBar.style.width = "0%";
     vyBarVal.textContent = "0.00 m/s";
-    vxBarVal.textContent = "0.00 m/s "
+    vxBarVal.textContent = "0.00 m/s ";
+    keBar.style.width = "0%";
+    peBar.style.width = "0%";
+    keBarVal.textContent = "0%";
+    peBarVal.textContent = "0%";
+    apexPoint = null;
+    isPaused = false;
+    pauseButton.textContent = "pause";
     displayHeight = Number(heightInput.value) || 0;
     displayAngle = Number(angleInput.value) || 45;
     drawCannonAndPillar(displayHeight, displayAngle, 1, 1);
@@ -601,6 +784,36 @@ canvas.addEventListener("mousemove", (e) => {
         ctx.beginPath();
         ctx.arc(lastPt.cx, lastPt.cy, 6, 0, Math.PI * 2);
         ctx.fill();
+    }
+});
+
+windSpeedInput.addEventListener("input", () => {
+    windValEl.textContent = windSpeedInput.value;
+});
+
+pauseButton.addEventListener("click", () => {
+    if (!animId) return;
+    isPaused = !isPaused;
+    pauseButton.textContent = isPaused ? "Resume" : "Pause";
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.code === "Space") {
+        e.preventDefault();
+        launch();
+    } else if (e.key.toLowerCase() === "c") {
+        clearCanvas();
+    } else if (e.key === "ArrowUp") {
+        angleInput.value = Math.min(90, (Number(angleInput.value) || 0) + 1);
+        angleInput.dispatchEvent(new Event("input"));
+    } else if (e.key === "ArrowDown") {
+        angleInput.value = Math.max(0, (Number(angleInput.value) || 0) - 1);
+        angleInput.dispatchEvent(new Event("input"));
+    } else if (e.key === "ArrowRight") {
+        velocityInput.value = Math.min(200, (Number(velocityInput.value) || 0) + 1);
+    } else if (e.key === "ArrowLeft") {
+        velocityInput.value = Math.max(1, (Number(velocityInput.value) || 0) - 1);
     }
 });
 
