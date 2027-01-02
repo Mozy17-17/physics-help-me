@@ -125,9 +125,11 @@ function setMode(mode) {
         drawTargetRing(previewScale.scaleX);
         drawCannonAndPillar(displayHeight, displayAngle, previewScale.scaleX, previewScale.scaleY)
         
+    } else {
+        targetHit = false;
+        clearCanvas();
     }
 }
-
 modeButtons.forEach(button => button.addEventListener("click", () => setMode(button.dataset.mode)));
 
 function getScale(range, maxHeight) {
