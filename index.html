@@ -63,9 +63,28 @@
                 </label>
             </div>
 
+            <div class="env-controls">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="air-drag"> Air Resistance (Drag)
+                </label>
+                <label>
+                    Wind Speed: <span id="wind-val">0</span> m/s 
+                    <input type="range" id="wind-speed" min="-10" max="10" step="0.5" value="0">
+                </label>
+            </div>
+
             <div class="buttons">
                 <button id="launch-button">Launch</button>
                 <button id="clear-button">clear</button>
+            </div>
+
+            <div class="playback-controls">
+                <button type="button" id="pause-button">Pause</button>
+                <select id="time-scale" aria-label="Simulation speed">
+                    <option value="1" selected>1x</option>
+                    <option value="0.5">0.5x</option>
+                    <option value="0.25">0.25x</option>
+                </select>
             </div>
 
             <div class="stats">
@@ -76,6 +95,7 @@
                 <p>Angle: <span id="angle-out">0.00</span></p>
                 <p>Vx: <span id="vx">0.00</span></p>
                 <p>Vy: <span id="vy">0.00</span></p>
+                <p id="score-row" class="hidden">Score / Streak: <span id="score-out">0 / 0</span></p>
             </div> 
         </div>
 
@@ -94,6 +114,24 @@
                 <div class="bar-label">
                     <span>|v<sub>x</sub>| Speed</span>
                     <span id="vx-bar-val">0.00 m/s</span>
+                </div>
+                <div class="bar-group">
+                    <div class="bar-label">
+                        <span>Kinetic Energy (KE)</span>
+                        <span id="ke-bar-val">0%</span>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill ke-fill" id="ke-bar"></div>
+                    </div>
+                </div>
+                <div class="bar-group">
+                    <div class="bar-label">
+                        <span>Potenial Energy (PE)</span>
+                        <span id="pe-bar-val">0%</span>
+                    </div>
+                    <div class="bar-track">
+                        <div class="bar-fill pe-fill" id="pe-bar"></div>
+                    </div>
                 </div>
                 <div class="bar-track">
                     <div class="bar-fill vx-fill" id="vx-bar"></div>
