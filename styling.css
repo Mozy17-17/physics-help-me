@@ -234,3 +234,44 @@ canvas {
 .vx-fill {
     background-color: #22c55e;
 }
+
+.env-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #374151;
+}
+
+.env-controls input[type="range"] {
+    padding: 0;
+    accent-color: #38bdf3;
+    cursor: pointer;
+}
+
+.playback-controls {
+    display: flex;
+    gap: 8px;
+}
+
+#pause-button {
+    background-color: #64748b;
+}
+
+#time-scale {
+    background-color: #111827;
+    color: #f9fafb;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.ke-fill {
+    background-color: #38bdf8;
+}
+
+.pe-fill {
+    background-color: #a855f7;
+}
